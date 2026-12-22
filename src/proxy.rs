@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use heliosdb_proxy::config::{NodeConfig, NodeRole, ProxyConfig};
 use heliosdb_proxy::oads::{
-    OadsFuture, OadsHttpHook, OadsMcpHook, OadsMcpToolDef, OadsMcpToolResult, OadsPreQueryAction,
-    OadsQueryHook, OadsRefusal, OadsRegistry, OadsRegistryBuilder, OadsRequestContext,
-    OadsSyntheticResult,
+    OadsFuture, OadsHttpHook, OadsHttpRouteResponse, OadsMcpHook, OadsMcpToolDef,
+    OadsMcpToolResult, OadsPreQueryAction, OadsQueryHook, OadsRefusal, OadsRegistry,
+    OadsRegistryBuilder, OadsRequestContext, OadsSyntheticResult,
 };
 use heliosdb_proxy::server::ProxyServer;
 use serde_json::{json, Value};
@@ -284,6 +284,197 @@ impl OadsHttpHook for SpecTxProxyHook {
             out.push(("X-SpecTX-Proposal".to_string(), p));
         }
         out
+    }
+
+    fn handle_custom_route<'a>(
+        &'a self,
+        ctx: &'a OadsRequestContext,
+        method: &'a str,
+        path: &'a str,
+        body: &'a [u8],
+    ) -> OadsFuture<'a, Option<OadsHttpRouteResponse>> {
+        let clean = path.split('?').next().unwrap_or(path).to_string();
+        let method = method.to_string();
+        let body = body.to_vec();
+        let taint_mask = ctx
+            .session
+            .taint_mask
+            .load(std::sync::atomic::Ordering::Acquire);
+        let actor = ctx
+            .session
+            .actor_role
+            .read()
+            .clone()
+            .unwrap_or_else(|| ctx.user.clone());
+        let model = ctx
+            .session
+            .model_id
+            .read()
+            .clone()
+            .unwrap_or_else(|| "http".into());
+        Box::pin(async move {
+            if method == "GET" && clean == "/v1/oads/standards" {
+                return Some(OadsHttpRouteResponse::json(
+                    200,
+                    heliosdb_proxy::oads::engines::standards_catalog_json(),
+                ));
+            }
+            if method == "GET" && clean == "/v1/proposals" {
+                let items: Vec<Value> = self
+                    .backend
+                    .list_proposals()
+                    .await
+                    .into_iter()
+                    .map(|p| {
+                        json!({
+                            "name": p.name,
+                            "sandbox": p.sandbox,
+                            "backend": p.backend,
+                            "ttl_secs": p.ttl_secs,
+                            "rows_affected": p.rows_affected,
+                            "guard_count": p.guard_count,
+                        })
+                    })
+                    .collect();
+                return Some(OadsHttpRouteResponse::json(
+                    200,
+                    json!({"proposals": items}),
+                ));
+            }
+            if method == "POST" && clean == "/v1/proposals" {
+                let parsed: Value = match serde_json::from_slice(&body) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return Some(OadsHttpRouteResponse::json(
+                            400,
+                            json!({"error": format!("invalid JSON: {e}")}),
+                        ))
+                    }
+                };
+                let Some(name) = parsed
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return Some(OadsHttpRouteResponse::json(
+                        400,
+                        json!({"error": "proposal name required", "sqlstate": "ST001"}),
+                    ));
+                };
+                let ttl_secs = parsed
+                    .get("ttl_secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(300);
+                let guards: Vec<String> = parsed
+                    .get("guards")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return Some(
+                    match self
+                        .backend
+                        .begin_proposal(name, ttl_secs, guards, &actor, &model)
+                        .await
+                    {
+                        Ok(sandbox) => OadsHttpRouteResponse::json(
+                            201,
+                            json!({
+                                "name": name,
+                                "sandbox": sandbox,
+                                "backend": self.backend.kind_name(),
+                                "ttl_secs": ttl_secs,
+                                "status": "open",
+                            }),
+                        )
+                        .with_header("X-SpecTX-Proposal", name)
+                        .with_header("X-SpecTX-Backend", self.backend.kind_name()),
+                        Err(e) => {
+                            let r = oads_error_to_refusal(e);
+                            OadsHttpRouteResponse::json(r.http_status, r.to_http_json())
+                        }
+                    },
+                );
+            }
+            if method == "POST" && clean.starts_with("/v1/proposals/") {
+                let rest = &clean["/v1/proposals/".len()..];
+                if let Some((name, action)) = rest.rsplit_once('/') {
+                    match action {
+                        "prove" => {
+                            return Some(match self.backend.prove_proposal(name).await {
+                                Ok(proof) => OadsHttpRouteResponse::json(
+                                    200,
+                                    json!({
+                                        "name": name,
+                                        "digest": proof.digest,
+                                        "receipt": proof.digest,
+                                        "datapr_json": proof.canonical_json,
+                                        "verified": true,
+                                    }),
+                                )
+                                .with_header("X-SpecTX-Proposal", name)
+                                .with_header("X-SpecTX-Digest", proof.digest),
+                                Err(e) => {
+                                    let r = oads_error_to_refusal(e);
+                                    OadsHttpRouteResponse::json(r.http_status, r.to_http_json())
+                                }
+                            });
+                        }
+                        "promote" => {
+                            let with_rebase = serde_json::from_slice::<Value>(&body)
+                                .ok()
+                                .and_then(|v| v.get("with_rebase").and_then(Value::as_bool))
+                                .unwrap_or(false);
+                            return Some(
+                                match self
+                                    .backend
+                                    .promote_proposal(name, with_rebase, taint_mask)
+                                    .await
+                                {
+                                    Ok(digest) => OadsHttpRouteResponse::json(
+                                        200,
+                                        json!({
+                                            "name": name,
+                                            "status": "promoted",
+                                            "digest": digest,
+                                        }),
+                                    )
+                                    .with_header("X-SpecTX-Proposal", name)
+                                    .with_header("X-SpecTX-Digest", digest),
+                                    Err(e) => {
+                                        let r = oads_error_to_refusal(e);
+                                        OadsHttpRouteResponse::json(r.http_status, r.to_http_json())
+                                    }
+                                },
+                            );
+                        }
+                        "revert" => {
+                            return Some(match self.backend.revert_proposal(name).await {
+                                Ok(()) => OadsHttpRouteResponse::json(
+                                    200,
+                                    json!({
+                                        "name": name,
+                                        "status": "reverted",
+                                    }),
+                                )
+                                .with_header("X-SpecTX-Proposal", name),
+                                Err(e) => {
+                                    let r = oads_error_to_refusal(e);
+                                    OadsHttpRouteResponse::json(r.http_status, r.to_http_json())
+                                }
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            None
+        })
     }
 }
 

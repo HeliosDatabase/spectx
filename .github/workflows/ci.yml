@@ -1,0 +1,32 @@
+name: SpecTX CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: spectx
+      - uses: actions/checkout@v4
+        with:
+          repository: HeliosDatabase/open-agent-data-standards
+          path: open-agent-data-standards
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - working-directory: spectx
+        run: cargo fmt --all -- --check
+      - working-directory: spectx
+        run: cargo clippy --all-targets -- -D warnings
+      - working-directory: spectx
+        run: cargo test
+      - working-directory: spectx
+        run: cargo run --bin spectx-proxy -- --demo

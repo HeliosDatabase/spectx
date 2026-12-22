@@ -1,0 +1,23 @@
+[package]
+name = "spectx"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+authors = ["HeliosDB Research & Engineering <support@heliosdb.com>"]
+repository = "https://github.com/HeliosDatabase/spectx"
+homepage = "https://heliosdb.com"
+description = "OADS-001 SpecTX / DataPR reference engine and spectx-proxy CLI for speculative SQL commits, guarded proofs, and multi-world RACE."
+keywords = ["ai-agents", "database", "sql", "transactions", "standards"]
+categories = ["database", "command-line-utilities"]
+
+[lib]
+name = "spectx"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spectx-proxy"
+path = "src/main.rs"
+
+[dependencies]
+oads-core = { path = "../open-agent-data-standards/crates/oads-core" }

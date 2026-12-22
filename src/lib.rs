@@ -9,8 +9,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use oads_core::error::OadsError;
-pub use oads_core::spectx::{parse_spectx_sql, DataPrManifest, GuardEvaluation, SpecTxStmt};
+pub use oads_core::spectx::{
+    parse_spectx_sql, DataPrManifest, GuardEvaluation, GuardRule, SpecTxStmt,
+};
 use oads_core::OADS_SPEC_VERSION;
+
+pub mod proxy;
+pub mod shadow;
 
 type TableState = BTreeMap<String, BTreeMap<String, i64>>;
 type InverseDelta = (String, String, Option<i64>);
@@ -168,7 +173,10 @@ impl InMemorySpecTxEngine {
             ));
         }
         if self.proposals.get(trimmed).is_some_and(|existing| {
-            matches!(existing.status, ProposalStatus::Open | ProposalStatus::Proved)
+            matches!(
+                existing.status,
+                ProposalStatus::Open | ProposalStatus::Proved
+            )
         }) {
             return Err(OadsError::InvalidSyntax(format!(
                 "active proposal already exists: {trimmed}"
@@ -328,7 +336,11 @@ impl InMemorySpecTxEngine {
         let winner = evaluated
             .iter()
             .filter(|c| c.guards_passed)
-            .max_by(|a, b| a.score.cmp(&b.score).then_with(|| b.proposal.cmp(&a.proposal)))
+            .max_by(|a, b| {
+                a.score
+                    .cmp(&b.score)
+                    .then_with(|| b.proposal.cmp(&a.proposal))
+            })
             .cloned()
             .ok_or_else(|| OadsError::GuardInvariantFailed {
                 guard: "RACE".to_string(),
@@ -406,11 +418,7 @@ impl InMemorySpecTxEngine {
         let mut inverse_deltas = Vec::with_capacity(rec.touched_keys.len());
 
         for (table, key) in &rec.touched_keys {
-            let prev = self
-                .main_state
-                .get(table)
-                .and_then(|t| t.get(key))
-                .copied();
+            let prev = self.main_state.get(table).and_then(|t| t.get(key)).copied();
             inverse_deltas.push((table.clone(), key.clone(), prev));
 
             match rec.branch_state.get(table).and_then(|t| t.get(key)) {
@@ -565,7 +573,10 @@ impl InMemorySpecTxEngine {
             SpecTxStmt::RevertProposal { name } => {
                 self.revert_proposal(name)?;
             }
-            SpecTxStmt::RaceProposals { .. } => {}
+            SpecTxStmt::RaceProposals { .. }
+            | SpecTxStmt::CreateGuard { .. }
+            | SpecTxStmt::DropGuard { .. }
+            | SpecTxStmt::ShowProposals => {}
         }
         Ok(stmt)
     }
@@ -853,14 +864,26 @@ mod tests {
             .begin_proposal("plan-a", 300, guards.clone(), "optimizer", "m1")
             .expect("open plan-a");
         engine
-            .record_mutation("plan-a", "pricing", "sku-1", MutationKind::Update, Some(115))
+            .record_mutation(
+                "plan-a",
+                "pricing",
+                "sku-1",
+                MutationKind::Update,
+                Some(115),
+            )
             .expect("mutate plan-a");
 
         engine
             .begin_proposal("plan-b", 300, guards.clone(), "optimizer", "m2")
             .expect("open plan-b");
         engine
-            .record_mutation("plan-b", "pricing", "sku-1", MutationKind::Update, Some(130))
+            .record_mutation(
+                "plan-b",
+                "pricing",
+                "sku-1",
+                MutationKind::Update,
+                Some(130),
+            )
             .expect("mutate plan-b");
 
         // plan-c scores highest, but violates the MIN >= 50 guard and must be disqualified.
@@ -872,7 +895,11 @@ mod tests {
             .expect("mutate plan-c");
 
         let outcome = engine
-            .race_proposals(&[("plan-a", 82), ("plan-b", 94), ("plan-c", 999)], true, true)
+            .race_proposals(
+                &[("plan-a", 82), ("plan-b", 94), ("plan-c", 999)],
+                true,
+                true,
+            )
             .expect("race proposals");
 
         assert_eq!(outcome.winner, "plan-b");

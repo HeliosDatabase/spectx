@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
-//! `spectx-proxy`: `OADS-001` SpecTX / `DataPR` v0.1 reference CLI.
+//! `spectx-proxy`: `OADS-001` SpecTX / `DataPR` v0.1 CLI and live proxy server.
 
 use std::env;
 use std::process;
 
 use oads_core::OADS_SPEC_VERSION;
+use spectx::proxy::{build_spectx_proxy_server, SpecTxServeOptions};
+use spectx::shadow::{ShadowBackendKind, UpstreamConfig};
 use spectx::{parse_spectx_sql, InMemorySpecTxEngine, MutationKind};
 
 const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -16,8 +18,20 @@ fn print_usage() {
          USAGE:\n\
          \x20 spectx-proxy --demo\n\
          \x20 spectx-proxy parse \"<SPECT-SQL>\"\n\
+         \x20 spectx-proxy serve --upstream <host:port> --listen <host:port> [OPTIONS]\n\
          \x20 spectx-proxy --version\n\
-         \x20 spectx-proxy --help"
+         \x20 spectx-proxy --help\n\
+         \n\
+         SERVE OPTIONS:\n\
+         \x20 --upstream <host:port>     Upstream PostgreSQL or HeliosDB-Nano address\n\
+         \x20 --listen <host:port>       PG wire listen address (default 127.0.0.1:6432)\n\
+         \x20 --user <user>              Upstream user (default postgres)\n\
+         \x20 --password <pass>          Upstream password (optional)\n\
+         \x20 --database <db>            Upstream database (default postgres)\n\
+         \x20 --http-listen <addr>       Optional HTTP POST /sql gateway address\n\
+         \x20 --mcp-listen <addr>        Optional MCP JSON-RPC gateway address\n\
+         \x20 --backend <kind>           auto|postgres|nano|embedded-nano (default auto)\n\
+         \x20 --webhook-url <url>        Optional DataPR webhook URL on PROVE"
     );
 }
 
@@ -32,7 +46,6 @@ fn run_demo() -> Result<(), String> {
         engine.table_sum("ledger")
     );
 
-    // 1. Parse and open a guarded proposal via OADS-001 SQL grammar.
     let begin_sql = "BEGIN PROPOSAL 'refund-492' TTL '15m' \
         GUARD (SELECT SUM(balance) FROM ledger) >= 0 \
         GUARD (SELECT COUNT(*) FROM deleted_rows) < 50;";
@@ -60,7 +73,6 @@ fn run_demo() -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
 
-    // 2. Demonstrate fail-closed GUARD enforcement (SX002) against a rogue proposal.
     engine
         .begin_proposal(
             "rogue-drain",
@@ -93,14 +105,12 @@ fn run_demo() -> Result<(), String> {
         .revert_proposal("rogue-drain")
         .map_err(|e| e.to_string())?;
 
-    // 3. Emit deterministic RFC 8785 .dpr.json + SHA-256 digest via PROVE PROPOSAL.
     let proof = engine
         .prove_proposal("refund-492")
         .map_err(|e| e.to_string())?;
     println!("[3/5 PROVE PROPOSAL] digest = {}", proof.digest);
     println!("  .dpr.json = {}", proof.canonical_json);
 
-    // 4. Promote refund-492 cleanly onto main.
     let scn = engine
         .promote_proposal("refund-492", false)
         .map_err(|e| e.to_string())?;
@@ -109,7 +119,6 @@ fn run_demo() -> Result<(), String> {
         engine.table_sum("ledger")
     );
 
-    // 5. Run a multi-world RACE across 3 competing pricing proposals and promote TOP 1.
     let race_sql = "RACE 3 PROPOSALS FOR 'pricing_rebalance' \
         SCORE BY (SELECT expected_margin FROM sim_metrics) PROMOTE TOP 1 WITH REBASE;";
     let parsed_race = parse_spectx_sql(race_sql).map_err(|e| e.to_string())?;
@@ -126,7 +135,13 @@ fn run_demo() -> Result<(), String> {
             .begin_proposal(name, 300, race_guards.clone(), "pricing_agent", "race-sim")
             .map_err(|e| e.to_string())?;
         engine
-            .record_mutation(name, "pricing", "sku-pro", MutationKind::Update, Some(price))
+            .record_mutation(
+                name,
+                "pricing",
+                "sku-pro",
+                MutationKind::Update,
+                Some(price),
+            )
             .map_err(|e| e.to_string())?;
     }
 
@@ -151,6 +166,89 @@ fn run_demo() -> Result<(), String> {
     );
     println!("=== SpecTX Demo: PASS ===");
     Ok(())
+}
+
+fn parse_host_port(raw: &str) -> Result<(String, u16), String> {
+    let (host, port_str) = raw
+        .rsplit_once(':')
+        .ok_or_else(|| format!("expected host:port, got '{raw}'"))?;
+    let port = port_str
+        .parse::<u16>()
+        .map_err(|_| format!("invalid port in '{raw}'"))?;
+    Ok((host.to_string(), port))
+}
+
+fn parse_serve_args(args: &[String]) -> Result<SpecTxServeOptions, String> {
+    let mut upstream_raw = None::<String>;
+    let mut listen = "127.0.0.1:6432".to_string();
+    let mut user = "postgres".to_string();
+    let mut password = None::<String>;
+    let mut database = "postgres".to_string();
+    let mut http_listen = None::<String>;
+    let mut mcp_listen = None::<String>;
+    let mut backend_kind = ShadowBackendKind::Auto;
+    let mut webhook_url = None::<String>;
+
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        let next = |idx: &mut usize| -> Result<String, String> {
+            *idx += 1;
+            args.get(*idx)
+                .cloned()
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
+        match flag {
+            "--upstream" => upstream_raw = Some(next(&mut i)?),
+            "--listen" => listen = next(&mut i)?,
+            "--user" => user = next(&mut i)?,
+            "--password" => password = Some(next(&mut i)?),
+            "--database" => database = next(&mut i)?,
+            "--http-listen" => http_listen = Some(next(&mut i)?),
+            "--mcp-listen" => mcp_listen = Some(next(&mut i)?),
+            "--backend" => backend_kind = ShadowBackendKind::parse(&next(&mut i)?)?,
+            "--webhook-url" => webhook_url = Some(next(&mut i)?),
+            other => return Err(format!("unknown serve flag: {other}")),
+        }
+        i += 1;
+    }
+    let (host, port) = parse_host_port(
+        upstream_raw
+            .as_deref()
+            .ok_or_else(|| "missing required --upstream <host:port>".to_string())?,
+    )?;
+    Ok(SpecTxServeOptions {
+        listen_address: listen,
+        upstream: UpstreamConfig {
+            host,
+            port,
+            user,
+            password,
+            database,
+            webhook_url,
+        },
+        http_listen,
+        mcp_listen,
+        backend_kind,
+    })
+}
+
+fn run_serve(args: &[String]) -> Result<(), String> {
+    let opts = parse_serve_args(args)?;
+    let listen = opts.listen_address.clone();
+    let rt = tokio::runtime::Runtime::new()
+        .map_err(|e| format!("failed to start tokio runtime: {e}"))?;
+    rt.block_on(async move {
+        let (server, backend) = build_spectx_proxy_server(opts).await?;
+        eprintln!(
+            "spectx-proxy {CLI_VERSION} listening on {listen} (backend={})",
+            backend.kind_name()
+        );
+        server
+            .run()
+            .await
+            .map_err(|e| format!("spectx-proxy server exited with error: {e}"))
+    })
 }
 
 fn main() {
@@ -185,6 +283,12 @@ fn main() {
                     eprintln!("PARSE ERROR ({}): {err}", err.sqlstate());
                     process::exit(1);
                 }
+            }
+        }
+        "serve" => {
+            if let Err(err) = run_serve(&args[2..]) {
+                eprintln!("spectx-proxy serve failed: {err}");
+                process::exit(1);
             }
         }
         other => {

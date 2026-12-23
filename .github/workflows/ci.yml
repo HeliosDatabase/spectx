@@ -3,6 +3,7 @@ name: SpecTX CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -10,23 +11,24 @@ permissions:
 
 jobs:
   rust-check:
+    name: Format, Clippy, Test & Demo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: spectx
-      - uses: actions/checkout@v4
-        with:
-          repository: HeliosDatabase/open-agent-data-standards
-          path: open-agent-data-standards
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - working-directory: spectx
-        run: cargo fmt --all -- --check
-      - working-directory: spectx
-        run: cargo clippy --all-targets -- -D warnings
-      - working-directory: spectx
-        run: cargo test
-      - working-directory: spectx
-        run: cargo run --bin spectx-proxy -- --demo
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo run --locked --bin spectx-proxy -- --demo
+
+  msrv:
+    name: MSRV (Rust 1.92)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.92.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked

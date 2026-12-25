@@ -7,7 +7,7 @@
 
 - **Repository:** `https://github.com/HeliosDatabase/spectx`
 - **Maintainer:** HeliosDB Research & Engineering (`HeliosDatabase`, `support@heliosdb.com`)
-- **Safety & Stack:** `#![forbid(unsafe_code)]`, built on `oads-core` (`v0.1.0`), `heliosdb-proxy` (`3.4.0`, `oads` seams), `tokio`, `reqwest` (rustls), and optional embedded `heliosdb-nano` (`--features nano-shadow`).
+- **Safety & Stack:** `#![forbid(unsafe_code)]`, built on `oads-core` (`0.2`), `heliosdb-proxy` (`3.5`, `oads` seams), `tokio`, `reqwest` (rustls), and optional embedded `heliosdb-nano` (`--features nano-shadow`).
 
 ## What Ships in `v0.1.0`
 

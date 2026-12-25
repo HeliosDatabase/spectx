@@ -577,6 +577,7 @@ impl InMemorySpecTxEngine {
             | SpecTxStmt::CreateGuard { .. }
             | SpecTxStmt::DropGuard { .. }
             | SpecTxStmt::ShowProposals => {}
+            _ => {}
         }
         Ok(stmt)
     }

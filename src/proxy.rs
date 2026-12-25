@@ -249,6 +249,11 @@ impl OadsQueryHook for SpecTxProxyHook {
                         };
                         OadsPreQueryAction::Reply(synth)
                     }
+                    _ => OadsPreQueryAction::Refuse(OadsRefusal::new(
+                        "42601",
+                        "unsupported SpecTX statement",
+                        400,
+                    )),
                 }
             } else {
                 let active_proposal = ctx.session.active_proposal.read().clone();

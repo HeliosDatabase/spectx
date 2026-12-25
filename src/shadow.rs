@@ -276,6 +276,7 @@ fn format_guard_rule(rule: &GuardRule) -> String {
         GuardRule::NoDdlDrop => "NO_DDL_DROP".to_string(),
         GuardRule::MaxRowsAffected(n) => format!("MAX_ROWS_AFFECTED <= {n}"),
         GuardRule::TrustGate(m) => format!("TRUST_GATE 0x{m:04x}"),
+        _ => "UNSUPPORTED_GUARD".to_string(),
     }
 }
 
@@ -466,6 +467,11 @@ impl PgShadowBackend {
                     }
                 }
                 GuardRule::SqlAssertion(_) => {}
+                _ => {
+                    return Err(OadsError::FeatureNotSupported(
+                        "unsupported SpecTX guard rule".into(),
+                    ));
+                }
             }
         }
         Ok(())
@@ -534,6 +540,13 @@ impl PgShadowBackend {
                             });
                         }
                     }
+                }
+                _ => {
+                    evals.push(GuardEvaluation {
+                        expr: "UNSUPPORTED_GUARD".into(),
+                        passed: false,
+                        observed_value: "unsupported_guard".into(),
+                    });
                 }
             }
         }
@@ -1274,6 +1287,11 @@ impl ShadowBackend for NanoNativeShadowBackend {
                         passed: true,
                         observed_value: format!("gate=0x{m:04x}"),
                     }),
+                    _ => evals.push(GuardEvaluation {
+                        expr: "UNSUPPORTED_GUARD".into(),
+                        passed: false,
+                        observed_value: "unsupported_guard".into(),
+                    }),
                 }
             }
             client.close().await;
@@ -1717,6 +1735,11 @@ impl ShadowBackend for EmbeddedNanoShadowBackend {
                         expr: format_guard_rule(&rule),
                         passed: true,
                         observed_value: format!("gate=0x{m:04x}"),
+                    }),
+                    _ => evals.push(GuardEvaluation {
+                        expr: "UNSUPPORTED_GUARD".into(),
+                        passed: false,
+                        observed_value: "unsupported_guard".into(),
                     }),
                 }
             }

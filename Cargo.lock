@@ -1643,9 +1643,9 @@ dependencies = [
 
 [[package]]
 name = "heliosdb-proxy"
-version = "3.4.0"
+version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68488311b1a31bff694a8ecc5cec78b55bbe5c69cb17b2169daa455b7403dea5"
+checksum = "13a7f212131d3a19fe79bf313153fa9e8b7aa99380d16f5f85975b477a71ff01"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2530,8 +2530,9 @@ checksum = "830b246a0e5f20af87141b25c173cd1b609bd7779a4617d6ec582abaf90870f3"
 
 [[package]]
 name = "oads-core"
-version = "0.1.0"
-source = "git+https://github.com/HeliosDatabase/open-agent-data-standards.git?tag=v0.1.0#4fb852811302f9709fcd7e18655d5941a0089582"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a40586b1dae6fb880dc2e8263b5591300cbf69a55b4f66a1db630185d3b034b4"
 
 [[package]]
 name = "oauth2"

@@ -7,7 +7,7 @@
 
 - **Repository:** `https://github.com/HeliosDatabase/spectx`
 - **Maintainer:** HeliosDB Research & Engineering (`HeliosDatabase`, `support@heliosdb.com`)
-- **Safety & Stack:** `#![forbid(unsafe_code)]`, built on `oads-core` (`0.2`), `heliosdb-proxy` (`3.5`, `oads` seams), `tokio`, `reqwest` (rustls), and optional embedded `heliosdb-nano` (`--features nano-shadow`).
+- **Safety & Stack:** `#![forbid(unsafe_code)]`, built on `oads-core` (`0.2`), `heliosdb-proxy` (`3.6`, `oads` seams), `tokio`, `reqwest` (rustls), and optional embedded `heliosdb-nano` (`--features nano-shadow`).
 
 ## What Ships in `v0.1.0`
 
@@ -18,7 +18,7 @@
   - `POST /v1/proposals` — create a new proposal
   - `POST /v1/proposals/{name}/{prove,promote,revert,race}` — run lifecycle actions and emit canonical RFC 8785 `.dpr.json` digests (`SX001`–`SX004` SQLSTATEs on refusal)
 - **Reference engine library (`spectx::InMemorySpecTxEngine`):** Pure-Rust copy-on-write proposal engine (`begin_proposal`, `record_mutation`, `prove_proposal`, `race_proposals`, `promote_proposal`, `revert_proposal`) for embedding and tests.
-- **Native HeliosDB pairing:** Tested against `HeliosProxy v3.4.0` and `HeliosDB-Nano v5.4+` (native copy-on-write branches via `CREATE DATABASE BRANCH`, `hdb_branch_diff`, and `MERGE BRANCH`). External Slack/GitHub Data PR bot integrations remain on the roadmap.
+- **Native HeliosDB pairing:** Tested against `HeliosProxy v3.6.0` and `HeliosDB-Nano v5.5+` (native copy-on-write branches via `CREATE DATABASE BRANCH`, `hdb_branch_diff`, and `MERGE BRANCH`). External Slack/GitHub Data PR bot integrations remain on the roadmap.
 
 ## Quickstart
 

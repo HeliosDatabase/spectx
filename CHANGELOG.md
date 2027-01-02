@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
+- Upgraded `heliosdb-proxy` dependency from `3.6` to `4.2` (targeting `4.2.0` on crates.io).
 - Upgraded `heliosdb-proxy` dependency from `3.5` to `3.6` (matching published `3.6.0` on crates.io).
 
 ## [0.1.0] - 2026-12-23

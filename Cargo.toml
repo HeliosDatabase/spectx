@@ -25,7 +25,7 @@ nano-shadow = ["dep:heliosdb-nano"]
 
 [dependencies]
 oads-core = "0.2"
-heliosdb-proxy = { version = "3.6", default-features = false, features = ["oads", "pool-modes", "query-cache"] }
+heliosdb-proxy = { version = "4.2", default-features = false, features = ["oads", "pool-modes", "query-cache"] }
 tokio = { version = "1", features = ["full"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
